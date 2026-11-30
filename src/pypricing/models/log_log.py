@@ -56,6 +56,36 @@ class LogLogDemandModel(DemandModel):
             raise RuntimeError("Missing log_price_midpoint_sku_; fit the model first.")
         return np.asarray(self.log_price_midpoint_sku_, dtype=np.float64)[obs_sku_idx]
 
+    def _elasticity_effect(self, data: PricePanelData):
+        """``elasticity_sku`` inside the active model.
+
+        ``model_config`` options (plain values, so they survive save/load):
+
+        - ``elasticity_pooling_scale``: HalfNormal scale of how far a product (and
+          each group level) may sit from its parent; the default prior is 1.0.
+        - ``negative_elasticity``: own-price demand slopes down. The elasticity is
+          ``-softplus(e)`` with ``e`` pooled as usual (prior centred on 2.6), so a
+          product whose data barely identifies it shrinks toward zero instead of
+          crossing it.
+        """
+        cfg = dict(self.model_config)
+        neg = bool(cfg.get("negative_elasticity"))
+        base = "elasticity_raw" if neg else "elasticity"
+        scale = cfg.get("elasticity_pooling_scale")
+        if scale is not None:
+            for name in [f"sigma_{base}_sku"] + [f"sigma_{base}_group_{k}" for k in range(8)]:
+                cfg.setdefault(name, {"dist": pm.HalfNormal, "kwargs": {"sigma": float(scale)}})
+        effect = get_sku_effect(
+            base,
+            data,
+            cfg,
+            mu_default_mu=-DEFAULT_ELASTICITY_MU if neg else DEFAULT_ELASTICITY_MU,
+            mu_default_sigma=DEFAULT_ELASTICITY_SIGMA,
+        )
+        if not neg:
+            return effect
+        return pm.Deterministic("elasticity_sku", -pt.softplus(effect), dims="sku")
+
     def _build_pymc_model(self, data: PricePanelData) -> pm.Model:
         coords = self._pymc_coords(data)
         obs_sku = pt.constant(data.obs_sku_idx)
@@ -70,13 +100,7 @@ class LogLogDemandModel(DemandModel):
                 mu_default_sigma=2.0,
                 mean_shift=self._mundlak_mean_shift(),
             )
-            elasticity_sku = get_sku_effect(
-                "elasticity",
-                data,
-                self.model_config,
-                mu_default_mu=DEFAULT_ELASTICITY_MU,
-                mu_default_sigma=DEFAULT_ELASTICITY_SIGMA,
-            )
+            elasticity_sku = self._elasticity_effect(data)
 
             sigma = get_sigma(self.model_config)
 
