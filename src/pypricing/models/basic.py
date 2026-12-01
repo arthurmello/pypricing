@@ -220,7 +220,8 @@ class DemandModel:
         zero-sum deviation per period for each group of the first
         ``group_columns`` level (e.g. category × week), which absorbs demand
         shocks that promotions may be timed around. Cannot be combined with
-        ``trend`` or ``seasonality`` (a free period effect absorbs both).
+        a shared ``trend`` or ``seasonality`` (a free period effect absorbs both);
+        ``trend="sku"`` is allowed and then centred within each time-effect group.
         Every period cell needs at least two SKUs.
     mundlak
         If ``True``, the SKU-intercept prior mean includes
@@ -440,11 +441,12 @@ class DemandModel:
         if self.time_effects == "group_period" and not self.panel_columns.group_columns:
             raise ValueError("time_effects='group_period' requires group_columns")
         if self.time_effects is not None and (
-            self.trend is not None or self.seasonality is not None
+            self.trend == "shared" or self.seasonality is not None
         ):
             raise ValueError(
-                "time_effects cannot be combined with trend or seasonality; "
-                "a free period effect absorbs both"
+                "time_effects cannot be combined with a shared trend or seasonality; "
+                "a free period effect absorbs both (trend='sku' is allowed: centred "
+                "within groups, it captures products drifting apart)"
             )
         if self.time_effects == "region_period" and self.panel_columns.region_col is None:
             raise ValueError(

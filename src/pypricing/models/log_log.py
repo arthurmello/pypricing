@@ -56,6 +56,15 @@ class LogLogDemandModel(DemandModel):
             raise RuntimeError("Missing log_price_midpoint_sku_; fit the model first.")
         return np.asarray(self.log_price_midpoint_sku_, dtype=np.float64)[obs_sku_idx]
 
+    def _trend_center_codes(self, data: PricePanelData):
+        """With period effects, per-SKU trends are centred within the time-effect
+        group (category for group_period, all SKUs otherwise)."""
+        if self.time_effects is None or self.trend != "sku":
+            return None
+        if self.time_group_codes_ is not None:
+            return self.time_group_codes_
+        return np.zeros(data.n_skus, dtype=np.int64)
+
     def _elasticity_effect(self, data: PricePanelData):
         """``elasticity_sku`` inside the active model.
 
@@ -106,7 +115,11 @@ class LogLogDemandModel(DemandModel):
 
             controls_term = get_controls_term(self.model_config, data)
             trend_term = get_trend_term(
-                self.model_config, data, trend=self.trend, t0=self.t0_
+                self.model_config,
+                data,
+                trend=self.trend,
+                t0=self.t0_,
+                center_codes=self._trend_center_codes(data),
             )
             season_term = get_season_term(
                 self.model_config, data, components=self.seasonality_

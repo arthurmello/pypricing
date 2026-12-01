@@ -103,3 +103,22 @@ def test_seasonal_period_effect_in_plans(tmp_path):
     )
     ratio = np.median(np.log(wide).mean(axis=(0, 1)) - np.log(seasonal).mean(axis=(0, 1)))
     assert abs(ratio) < 0.1
+
+
+def test_sku_trend_with_group_period_is_centred_within_groups():
+    """Per-SKU lifecycle trends next to category x week effects."""
+    df, _ = generate_promo_panel(n_brands=2, n_categories=2, n_weeks=60, random_state=8)
+    model = LogLogDemandModel(
+        panel_columns=PanelColumns(discount_col="discount", group_columns=("category",)),
+        promo=PromoSpec(),
+        time_effects="group_period",
+        trend="sku",
+    )
+    model.fit(df, draws=60, tune=100, chains=2, random_seed=1, progressbar=False,
+              compute_convergence_checks=False)
+    tr = model.idata.posterior["trend_sku"].values  # chain, draw, sku
+    codes = model.time_group_codes_
+    for g in np.unique(codes):
+        np.testing.assert_allclose(tr[:, :, codes == g].sum(axis=-1), 0.0, atol=1e-8)
+    q = model.expected_quantity_draws(df.head(30), period_effect="seasonal")
+    assert np.isfinite(q).all()
