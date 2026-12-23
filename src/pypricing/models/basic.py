@@ -115,6 +115,24 @@ def _one_label_code(levels: np.ndarray, label: Any) -> int:
     return code
 
 
+def _year_earlier(levels: np.ndarray) -> np.ndarray:
+    """For each training period, the training period a year earlier (364 days,
+    within three days); periods with none get a label outside training."""
+    index = _as_label_index(levels)
+    if not isinstance(index, pd.DatetimeIndex):
+        return np.asarray(levels)
+    order = index.sort_values()
+    targets = index - pd.Timedelta(days=364)
+    pos = order.get_indexer(targets, method="nearest")
+    near = order[np.clip(pos, 0, len(order) - 1)]
+    ok = (pos >= 0) & (np.abs(near - targets) <= pd.Timedelta(days=3))
+    out = np.full(len(index), None, dtype=object)
+    out[ok] = np.asarray(near[ok], dtype=object)
+    # No match: a label that is not a training period, so its code is -1.
+    out[~ok] = pd.Timestamp("1677-09-22")
+    return out
+
+
 def _seasonal_periods(levels: np.ndarray, values: np.ndarray) -> np.ndarray:
     """Replace periods outside training by the training period a year earlier.
 
@@ -1498,6 +1516,70 @@ class DemandModel:
         )
         return gamma * pt.constant(centered)
 
+    def _seasonal_draw_effects(
+        self,
+        n_obs: int,
+        *,
+        periods: np.ndarray | None,
+        regions: np.ndarray | None,
+        random_seed: int | None,
+        sku_idx: np.ndarray | None,
+    ) -> np.ndarray:
+        """``"seasonal"`` plus the uncertainty of a forecast: a future week is last
+        year's week plus a shock whose scale is how much weeks moved between
+        consecutive years in the training data (per posterior draw); weeks with no
+        match a year earlier draw from ``N(0, sigma_lambda)``.
+        """
+        out = self._period_effect_draws(
+            n_obs,
+            periods=periods,
+            regions=regions,
+            period_effect="_seasonal_else_draw",
+            random_seed=random_seed,
+            sku_idx=sku_idx,
+        )
+        assert out is not None
+        if periods is None:
+            return out
+        levels = self.period_levels_
+        assert levels is not None and self.idata is not None
+        periods = np.asarray(periods)
+        orig = _label_codes(levels, periods)
+        mapped = _label_codes(levels, _seasonal_periods(levels, periods))
+        rows = (orig < 0) & (mapped >= 0)
+        if not rows.any():
+            return out
+        # Training pairs (week, same week a year earlier).
+        now = np.arange(len(levels))
+        prev = _label_codes(levels, _year_earlier(levels))
+        pair = prev >= 0
+        if not pair.any():
+            return out
+        post = self.idata.posterior
+        rng = np.random.default_rng(None if random_seed is None else random_seed + 7919)
+        lam = np.asarray(post["lambda_period"].values, dtype=np.float64)
+        tau = np.sqrt(np.mean((lam[:, :, now[pair]] - lam[:, :, prev[pair]]) ** 2, axis=-1))
+        week_ids, week_of_row = np.unique(periods[rows].astype(str), return_inverse=True)
+        shock = rng.normal(size=tau.shape + (len(week_ids),)) * tau[:, :, None]
+        out[:, :, rows] += shock[:, :, week_of_row]
+        if (
+            self.time_effects == "group_period"
+            and sku_idx is not None
+            and self.time_group_codes_ is not None
+            and "lambda_group_period" in post
+        ):
+            lam_g = np.asarray(post["lambda_group_period"].values, dtype=np.float64)
+            diff = lam_g[:, :, :, now[pair]] - lam_g[:, :, :, prev[pair]]
+            tau_g = np.sqrt(np.mean(diff**2, axis=(-2, -1)))
+            group = self.time_group_codes_[np.asarray(sku_idx, dtype=np.int64)][rows]
+            n_group = lam_g.shape[2]
+            cell = group * len(week_ids) + week_of_row
+            shock_g = rng.normal(size=tau_g.shape + (n_group * len(week_ids),)) * tau_g[
+                :, :, None
+            ]
+            out[:, :, rows] += shock_g[:, :, cell]
+        return out
+
     def _period_effect_draws(
         self,
         n_obs: int,
@@ -1521,10 +1603,14 @@ class DemandModel:
             return None
         self._require_fitted()
         assert self.idata is not None and self.period_levels_ is not None
-        if period_effect == "seasonal":
+        if period_effect == "seasonal_draw":
+            return self._seasonal_draw_effects(
+                n_obs, periods=periods, regions=regions, random_seed=random_seed, sku_idx=sku_idx
+            )
+        if period_effect in ("seasonal", "_seasonal_else_draw"):
             if periods is not None:
                 periods = _seasonal_periods(self.period_levels_, np.asarray(periods))
-            period_effect = "neutral"
+            period_effect = "neutral" if period_effect == "seasonal" else "draw"
         post = self.idata.posterior
         lam = np.asarray(post["lambda_period"].values, dtype=np.float64)
         n_chain, n_draw, _n_period = lam.shape
@@ -1727,7 +1813,9 @@ class DemandModel:
         """Predict quantity. ``period_effect`` applies only to periods that were
         not in the training sample: ``"neutral"`` (default) uses λ = 0,
         ``"draw"`` draws λ ~ N(0, sigma_lambda) per posterior draw,
-        ``"seasonal"`` reuses the training period a year earlier, and a
+        ``"seasonal"`` reuses the training period a year earlier,
+        ``"seasonal_draw"`` adds that week's year-over-year variation (for
+        forecast ranges), and a
         training period label reuses that period's fitted λ.
         """
         ds = self.sample_posterior_predictive(

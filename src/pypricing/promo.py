@@ -1243,8 +1243,9 @@ def promo_backtest(
         fit_kwargs.setdefault("random_seed", random_seed)
     work.fit(train, **fit_kwargs)
 
-    # Held-out weeks have no fitted week effect: use the same week a year earlier.
-    pe = "seasonal" if work.time_effects is not None else "neutral"
+    # Held-out weeks have no fitted week effect: use the same week a year earlier,
+    # plus the year-over-year variation of weeks so the ranges are honest.
+    pe = "seasonal_draw" if work.time_effects is not None else "neutral"
     pred = work.predict(
         df, hdi_prob=hdi_prob, random_seed=random_seed, period_effect=pe
     )

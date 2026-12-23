@@ -88,3 +88,18 @@ def test_seasonal_period_effect_in_plans(tmp_path):
     np.testing.assert_allclose(
         loaded.expected_quantity_draws(frame, period_effect="seasonal"), seasonal
     )
+
+    # Forecast ranges: last year's week plus its year-over-year variation.
+    wide = model.expected_quantity_draws(
+        frame, period_effect="seasonal_draw", random_seed=3
+    )
+    assert wide.shape == seasonal.shape
+    spread = lambda q: np.log(q).std(axis=(0, 1)).mean()  # noqa: E731
+    assert spread(wide) > spread(seasonal)
+    # Same seed, same draws; the centre stays close to last year's week.
+    np.testing.assert_allclose(
+        wide,
+        model.expected_quantity_draws(frame, period_effect="seasonal_draw", random_seed=3),
+    )
+    ratio = np.median(np.log(wide).mean(axis=(0, 1)) - np.log(seasonal).mean(axis=(0, 1)))
+    assert abs(ratio) < 0.1
