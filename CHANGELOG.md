@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+
+### Added
+
+- Period fixed effects via `time_effects="period"` and
+  `time_effects="region_period"`. These cannot be combined with `trend` or
+  `seasonality`.
+- Optional Mundlak correction (`mundlak=True`) so hierarchical SKU intercepts
+  are not pulled toward zero when baseline demand correlates with a SKU's
+  price level.
+- Endogeneity interface: `endogeneity="iv" | "copula" | "lewbel" | "latent"`.
+  Unset still uses control-function IV when instrument columns are present.
+  Copula, Lewbel, and latent IV are for panels without an external instrument.
+  `latent` is experimental.
+- `compare_endogeneity()` for a fast side-by-side check of those corrections,
+  plus an endogeneity reporting checklist in the diagnostics guide.
+- First-stage R² in the weak-instrument warning, and a warning when `rho`
+  shows no endogeneity.
 
 ### Changed
 
@@ -8,3 +25,9 @@
   Integer codes stay internal (`obs_sku_idx`). `sel(sku=0)` no longer selects
   the first SKU; use the label, or `isel(sku=0)`. `model.elasticities()`
   returns the posterior mean and HDI indexed by those labels.
+- Fit, save, load, and HDI work with ArviZ 1 `DataTree` as well as
+  `InferenceData`.
+
+### Fixed
+
+- Sampling no longer crashes after fit when ArviZ 1 is installed.
