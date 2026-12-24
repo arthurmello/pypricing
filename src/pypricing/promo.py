@@ -537,8 +537,8 @@ class PromoOptions:
     ``table`` columns: unit columns (plus the period with ``timing=True``),
     ``discount``, ``promo_type``, ``incremental_{objective}`` mean / HDI,
     ``prob_positive``, ``incremental_units``, ``incremental_revenue``,
-    ``incremental_margin``, ``promo_cost`` (means) and ``extrapolated``
-    (deeper than any discount the unit had in the training data).
+    ``incremental_margin``, ``promo_cost`` (means), ``extrapolated`` and ``untested``
+    (deeper than any discount the unit had; untested: never promoted, prior only).
     ``draws[objective]`` is ``(n_draws, n_units, n_options)``.
     """
 
@@ -690,6 +690,8 @@ def promo_options(
     table["incremental_margin"] = mean["margin"].ravel() if "margin" in mean else np.nan
     table["promo_cost"] = mean["discount_cost"].ravel()
     table["extrapolated"] = disc > np.repeat(seen_max, n_o) + 1e-9
+    # Never promoted in the training data: its promo response is the prior only.
+    table["untested"] = np.repeat(seen_max <= 0, n_o) & (disc > 0)
     draws = {objective: inc[obj_key]}
     for n, key in (
         ("units", "quantity"),
@@ -735,6 +737,9 @@ class PromoConstraints:
         Minimum total margin / revenue for the plan horizon.
     exclude_extrapolated
         Drop options deeper than any discount the unit had in the training data.
+    exclude_untested
+        Drop promo options for units never promoted in the training data (their
+        promo response is the prior alone). On by default.
     max_promos_per_unit
         Timing only: most promo periods per unit in the window.
     min_gap
@@ -748,6 +753,7 @@ class PromoConstraints:
     max_discount: float | Mapping[str, Mapping[Any, float]] | None = None
     min_margin_rate: float | None = None
     exclude_extrapolated: bool = False
+    exclude_untested: bool = True
     max_promos_per_unit: int | None = None
     min_gap: int | None = None
 
@@ -788,6 +794,8 @@ def _allowed(opts: PromoOptions, constraints: PromoConstraints) -> np.ndarray:
     if constraints.exclude_extrapolated:
         flags = opts.table["extrapolated"].to_numpy(dtype=bool).reshape(n_u, n_o)
         allowed &= ~flags
+    if constraints.exclude_untested and "untested" in opts.table:
+        allowed &= ~opts.table["untested"].to_numpy(dtype=bool).reshape(n_u, n_o)
     allowed[:, 0] = True
     return allowed
 

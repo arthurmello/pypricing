@@ -252,3 +252,35 @@ def test_block_evaluation_matches_full_frame(fitted):
     inc_full = (full.quantity.sum(axis=1) - base.quantity.sum(axis=1)).mean()
     row = opts.table[(opts.table["sku"] == sku) & (opts.table["discount"] == 0.2)]
     np.testing.assert_allclose(row["incremental_units"].iloc[0], inc_full, rtol=1e-9)
+
+
+def test_untested_units_are_never_promoted():
+    """A product never promoted has only the prior for its promo response."""
+    from pypricing.promo import PromoConstraints, optimize_promotions, promo_options
+
+    df, _ = generate_promo_panel(
+        n_brands=2, n_categories=1, n_weeks=60, promo_prob=0.3, random_state=11
+    )
+    never = df["sku"].unique()[0]
+    sel = df["sku"] == never
+    df.loc[sel, "price"] = df.loc[sel, "price"] / (1 - df.loc[sel, "discount"])
+    df.loc[sel, "discount"] = 0.0
+    df.loc[sel, "promo_type"] = "none"
+    model = LogLogDemandModel(
+        panel_columns=PanelColumns(discount_col="discount"),
+        promo=PromoSpec(),
+    )
+    model.fit(df, draws=80, tune=120, chains=2, random_seed=3, progressbar=False,
+              compute_convergence_checks=False)
+    frame = plan_frame(model, 2)
+    opts = promo_options(model, frame, discounts=(0.1, 0.3), objective="revenue")
+    t = opts.table
+    assert t.loc[(t["sku"] == never) & (t["discount"] > 0), "untested"].all()
+    assert not t.loc[t["sku"] != never, "untested"].any()
+    plan = optimize_promotions(model, frame, discounts=(0.1, 0.3), objective="revenue").plan
+    assert plan.loc[plan["sku"] == never, "discount"].eq(0).all()
+    allowed = optimize_promotions(
+        model, frame, discounts=(0.1, 0.3), objective="revenue",
+        constraints=PromoConstraints(exclude_untested=False),
+    ).plan
+    assert len(allowed) == len(plan)

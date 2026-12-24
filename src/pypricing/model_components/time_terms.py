@@ -210,8 +210,14 @@ def get_trend_term(
     trend: TrendKind | None,
     t0: pd.Timestamp | None,
     param_suffix: str = "",
+    center_codes: np.ndarray | None = None,
 ) -> Any:
-    """Additive ``trend * t`` in log-quantity; ``t`` is years since ``t0``."""
+    """Additive ``trend * t`` in log-quantity; ``t`` is years since ``t0``.
+
+    ``center_codes`` (per-SKU group codes) makes per-SKU trends sum to zero within
+    each group: with period effects the group's common trend is already in them,
+    and the SKU trends only capture products drifting apart (lifecycles).
+    """
     if trend is None:
         return 0.0
     if data.period_index is None:
@@ -230,7 +236,9 @@ def get_trend_term(
         )
         return mu_trend * t
 
-    trend_sku = _trend_sku_effect(model_config, data, basename=basename)
+    trend_sku = _trend_sku_effect(
+        model_config, data, basename=basename, center_codes=center_codes
+    )
     obs_sku = pt.constant(data.obs_sku_idx)
     return trend_sku[obs_sku] * t
 
@@ -261,13 +269,43 @@ def get_season_term(
     return pt.dot(pt.constant(X), beta)
 
 
+def _center_within(lin: Any, codes: np.ndarray | None) -> Any:
+    """``lin`` minus the mean of its group (``codes``: one group code per SKU)."""
+    if codes is None:
+        return lin
+    codes = np.asarray(codes, dtype=np.int64)
+    onehot = np.zeros((int(codes.max()) + 1, len(codes)))
+    onehot[codes, np.arange(len(codes))] = 1.0
+    group_mean = onehot.T @ (onehot / onehot.sum(axis=1, keepdims=True))
+    return lin - pt.dot(pt.constant(group_mean), lin)
+
+
 def _trend_sku_effect(
     model_config: dict[str, Any] | None,
     data: PricePanelData,
     *,
     basename: str = "trend",
+    center_codes: np.ndarray | None = None,
 ) -> Any:
     sku_name = f"{basename}_sku"
+    if center_codes is not None:
+        # Centred trends: no common slope to estimate (period effects hold it).
+        sigma_sku = resolve_prior(
+            model_config=model_config,
+            param_name=f"sigma_{basename}_sku",
+            default_dist=pm.HalfNormal,
+            default_kwargs={"sigma": _TREND_PRIOR_SIGMA},
+        )
+        eta_sku = resolve_prior(
+            model_config=model_config,
+            param_name=f"eta_{basename}_sku",
+            default_dist=pm.Normal,
+            default_kwargs={"mu": 0.0, "sigma": 1.0},
+            dims="sku",
+        )
+        return pm.Deterministic(
+            sku_name, _center_within(sigma_sku * eta_sku, center_codes), dims="sku"
+        )
     if data.hierarchy is not None:
         lin = get_noncentered_hierarchical_effect_per_sku(
             basename,
