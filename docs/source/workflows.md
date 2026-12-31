@@ -14,6 +14,9 @@ Prediction requires:
 - datetime `period` if the model was fit with `trend` or `seasonality`
 - `quantity` is **not** required
 
+`price` and the control columns must be finite: NaN and infinite values raise an
+error.
+
 Unknown SKUs at prediction time raise an error (no cold-start handling yet).
 
 If the model was fit with instruments, the control-function residual is set to 0.

@@ -41,6 +41,13 @@ def _index_codes(values: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     return codes, np.asarray(cat.categories)
 
 
+def _require_finite(df: pd.DataFrame, columns: list[str]) -> None:
+    """Raise when a numeric column holds an infinite value. NaN is checked apart."""
+    bad = [c for c in columns if np.isinf(df[c].to_numpy(dtype=np.float64)).any()]
+    if bad:
+        raise ValueError(f"Infinite values are not allowed in columns: {bad}")
+
+
 def parse_period_index(
     values: pd.Series | pd.Index | np.ndarray | list[Any],
     *,
@@ -530,8 +537,8 @@ class PricePanelData:
         quantity_floor = cols.quantity_floor
         group_columns = cols.group_columns
 
-        if quantity_floor <= 0:
-            raise ValueError("quantity_floor must be positive")
+        if not (np.isfinite(quantity_floor) and quantity_floor > 0):
+            raise ValueError("quantity_floor must be positive and finite")
 
         reserved = {sku_col, price_col, quantity_col}
         control_columns = _resolve_feature_columns(
@@ -630,6 +637,9 @@ class PricePanelData:
             raise ValueError("NaN in instrument columns are not allowed")
         if group_columns is not None and sub[list(group_columns)].isna().any().any():
             raise ValueError("NaN in group_columns are not allowed")
+        _require_finite(
+            sub, [price_col, quantity_col, *control_columns, *iv_columns]
+        )
 
         cat = pd.Categorical(sub[sku_col])
         obs_sku_idx = cat.codes.astype(np.int64)

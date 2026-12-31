@@ -318,3 +318,26 @@ def test_period_to_t_years():
     t = period_to_t_years(idx, t0)
     assert t[0] == pytest.approx(0.0)
     assert t[1] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("column", ["price", "quantity", "control_1", "iv_1"])
+def test_infinite_values_rejected(column):
+    df = pd.DataFrame(
+        {
+            "sku": ["a", "a"],
+            "price": [1.0, 2.0],
+            "quantity": [2.0, 1.0],
+            "control_1": [0.0, 1.0],
+            "iv_1": [0.0, 1.0],
+        }
+    )
+    df.loc[1, column] = np.inf
+    with pytest.raises(ValueError, match=f"Infinite.*{column}"):
+        PricePanelData.from_frame(df)
+
+
+@pytest.mark.parametrize("floor", [np.nan, np.inf])
+def test_non_finite_quantity_floor_rejected(floor):
+    df = pd.DataFrame({"sku": ["a"], "price": [1.0], "quantity": [2.0]})
+    with pytest.raises(ValueError, match="quantity_floor"):
+        PricePanelData.from_frame(df, panel_columns=PanelColumns(quantity_floor=floor))

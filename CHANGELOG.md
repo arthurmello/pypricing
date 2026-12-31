@@ -6,6 +6,10 @@
 
 - `train_test_split` and `fit_train_test` split on `PanelColumns.period_col` by
   default instead of always using a column named `period`.
+- `fit` rejects infinite prices, quantities, controls and instruments, and
+  `predict` rejects NaN or infinite prices and controls. `optimize_prices` does
+  the same for `price_bounds` and `controls_df`. These used to give NaN, 0 or
+  infinite results without an error.
 
 ## 0.2.0
 

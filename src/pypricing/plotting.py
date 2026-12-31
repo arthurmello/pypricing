@@ -49,8 +49,8 @@ def _sku_price_grid_design(
         )
 
     price_grid_arr = np.asarray(list(price_grid), dtype=float)
-    if (price_grid_arr <= 0).any():
-        raise ValueError("price_grid values must be strictly positive.")
+    if not np.isfinite(price_grid_arr).all() or (price_grid_arr <= 0).any():
+        raise ValueError("price_grid values must be finite and strictly positive.")
     log_price = np.log(price_grid_arr)
     n = int(log_price.shape[0])
     sku_idx = int(sku_levels.get_loc(sku_value))

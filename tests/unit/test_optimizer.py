@@ -189,3 +189,42 @@ def test_price_bounds_missing_sku_raises():
     model.log_price_midpoint_sku_ = np.zeros(2)
     with pytest.raises(ValueError, match="Missing price_bounds"):
         optimize_prices(model=model, price_bounds={"a": (1.0, 2.0)})
+
+
+def _single_sku_model(control_names=()) -> LogLogDemandModel:
+    model = LogLogDemandModel()
+    model.idata = _idata_log_log_single_sku(elasticity=-2.0)
+    model.sku_levels_ = pd.Index(["a"])
+    model.control_names_ = control_names
+    return model
+
+
+@pytest.mark.parametrize("bounds", [(np.nan, 5.0), (1.0, np.nan), (1.0, np.inf)])
+def test_non_finite_price_bounds_rejected(bounds):
+    with pytest.raises(ValueError, match="price_bounds for sku='a' must be finite"):
+        optimize_prices(model=_single_sku_model(), price_bounds={"a": bounds})
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf])
+def test_non_finite_controls_df_rejected(value):
+    with pytest.raises(ValueError, match="controls_df"):
+        optimize_prices(
+            model=_single_sku_model(("control_1",)),
+            price_bounds={"a": (1.0, 5.0)},
+            controls_df=pd.DataFrame({"sku": ["a"], "control_1": [value]}),
+        )
+
+
+@pytest.mark.parametrize("column", ["price", "control_1"])
+@pytest.mark.parametrize("value", [np.nan, np.inf])
+def test_predict_rejects_non_finite_inputs(column, value):
+    df = pd.DataFrame({"sku": ["a"], "price": [2.0], "control_1": [0.0]})
+    df[column] = value
+    with pytest.raises(ValueError, match="NaN or infinite"):
+        _single_sku_model(("control_1",)).predict(df)
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf])
+def test_price_grid_rejects_non_finite_values(value):
+    with pytest.raises(ValueError, match="price_grid values must be finite"):
+        _single_sku_model().plot_response_curve(sku="a", price_grid=[1.0, value])

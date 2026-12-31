@@ -1132,6 +1132,11 @@ class DemandModel:
         cat = pd.Categorical(sku_values, categories=self.sku_levels_)
         obs_sku_idx = cat.codes.astype(np.int64)
         price = df[self.panel_columns.price_col].to_numpy(dtype=np.float64)
+        if not np.isfinite(price).all():
+            raise ValueError(
+                f"NaN or infinite values in {self.panel_columns.price_col!r} "
+                "are not allowed"
+            )
         if (price <= 0).any():
             raise ValueError("price must be strictly positive for log transform")
         discount = None
@@ -1151,8 +1156,10 @@ class DemandModel:
                     f"Missing control columns in prediction data: {missing}"
                 )
             X = df.loc[:, list(self.control_names_)].to_numpy(dtype=np.float64)
-            if np.isnan(X).any():
-                raise ValueError("NaN in control columns are not allowed")
+            if not np.isfinite(X).all():
+                raise ValueError(
+                    "NaN or infinite values in control columns are not allowed"
+                )
             return log_regular, obs_sku_idx, X, log_discount_index
         return log_regular, obs_sku_idx, None, log_discount_index
 
