@@ -194,7 +194,10 @@ def control_matrix_for_skus(
         if len(sub) > 1:
             raise ValueError(f"Multiple rows in controls_df for sku={sku!r}")
         rows.append(sub.iloc[0][list(control_names)].to_numpy(dtype=np.float64))
-    return np.stack(rows, axis=0)
+    X = np.stack(rows, axis=0)
+    if not np.isfinite(X).all():
+        raise ValueError("NaN or infinite values in controls_df are not allowed")
+    return X
 
 
 def _normalize_price_bounds(
@@ -211,6 +214,10 @@ def _normalize_price_bounds(
         else:
             raise ValueError(f"Missing price_bounds for sku={sku!r}")
         low, high = price_bounds[key]
+        if not (np.isfinite(low) and np.isfinite(high)):
+            raise ValueError(
+                f"price_bounds for sku={sku!r} must be finite; got ({low}, {high})"
+            )
         out[i, 0] = low
         out[i, 1] = high
     return out

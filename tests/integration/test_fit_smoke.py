@@ -560,3 +560,35 @@ def test_save_and_load_predict_roundtrip_sigmoid(tmp_path):
         out1["quantity_mean"].to_numpy(),
         out2["quantity_mean"].to_numpy(),
     )
+
+
+def test_save_and_load_with_categorical_columns(tmp_path):
+    df = generate_mock_data(n_periods=8, n_skus=3, n_controls=1, random_state=0)
+    # Reverse order plus an unused level: the reloaded model must still match
+    # each posterior column to its own SKU.
+    levels = sorted(df["sku"].unique(), reverse=True)
+    df["sku"] = pd.Categorical(df["sku"], categories=[*levels, "unused"])
+    df["period"] = pd.Categorical(df["period"])
+    df["bucket"] = pd.cut(df["price"], bins=3)
+    model = LogLogDemandModel(time_effects="period")
+    model.fit(
+        df,
+        draws=40,
+        tune=40,
+        chains=2,
+        random_seed=0,
+        progressbar=False,
+        compute_convergence_checks=False,
+    )
+
+    path = tmp_path / "categorical.nc"
+    model.save(path)
+    loaded = LogLogDemandModel.load(path)
+
+    assert list(loaded.sku_levels_) == list(model.sku_levels_) == levels[::-1]
+    pd.testing.assert_frame_equal(loaded.elasticities(), model.elasticities())
+    df_pred = df.drop(columns=["quantity"])
+    np.testing.assert_allclose(
+        loaded.predict(df_pred, random_seed=1)["quantity_mean"],
+        model.predict(df_pred, random_seed=1)["quantity_mean"],
+    )

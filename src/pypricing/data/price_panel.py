@@ -41,6 +41,32 @@ def _index_codes(values: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     return codes, np.asarray(cat.categories)
 
 
+def plain_categoricals(df: pd.DataFrame) -> pd.DataFrame:
+    """Replace categorical columns with their plain values.
+
+    Netcdf cannot store categoricals. Converting before the panel is built also
+    keeps level order the same after a save/load round trip, and drops unused
+    categories. Interval categories (``pd.cut``) become strings.
+    """
+    cat_cols = [c for c in df.columns if isinstance(df[c].dtype, pd.CategoricalDtype)]
+    if not cat_cols:
+        return df
+    out = df.copy()
+    for col in cat_cols:
+        values = df[col]
+        if isinstance(values.cat.categories, pd.IntervalIndex):
+            values = values.cat.rename_categories(str)
+        out[col] = pd.Series(np.asarray(values), index=df.index)
+    return out
+
+
+def _require_finite(df: pd.DataFrame, columns: list[str]) -> None:
+    """Raise when a numeric column holds an infinite value. NaN is checked apart."""
+    bad = [c for c in columns if np.isinf(df[c].to_numpy(dtype=np.float64)).any()]
+    if bad:
+        raise ValueError(f"Infinite values are not allowed in columns: {bad}")
+
+
 def parse_period_index(
     values: pd.Series | pd.Index | np.ndarray | list[Any],
     *,
@@ -530,8 +556,8 @@ class PricePanelData:
         quantity_floor = cols.quantity_floor
         group_columns = cols.group_columns
 
-        if quantity_floor <= 0:
-            raise ValueError("quantity_floor must be positive")
+        if not (np.isfinite(quantity_floor) and quantity_floor > 0):
+            raise ValueError("quantity_floor must be positive and finite")
 
         reserved = {sku_col, price_col, quantity_col}
         control_columns = _resolve_feature_columns(
@@ -630,6 +656,9 @@ class PricePanelData:
             raise ValueError("NaN in instrument columns are not allowed")
         if group_columns is not None and sub[list(group_columns)].isna().any().any():
             raise ValueError("NaN in group_columns are not allowed")
+        _require_finite(
+            sub, [price_col, quantity_col, *control_columns, *iv_columns]
+        )
 
         cat = pd.Categorical(sub[sku_col])
         obs_sku_idx = cat.codes.astype(np.int64)
@@ -729,7 +758,7 @@ class PricePanelData:
         cell_cols = [period_col] + ([region_col] if region_col is not None else [])
         X = np.zeros((n_obs, n_pairs), dtype=np.float64)
 
-        for _cell_key, grp in df.groupby(cell_cols, sort=False):
+        for _cell_key, grp in df.groupby(cell_cols, sort=False, observed=True):
             if len(grp) != n_skus:
                 raise ValueError(
                     "cross-elasticity requires a balanced panel: each market cell must "

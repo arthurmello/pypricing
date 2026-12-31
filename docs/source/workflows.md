@@ -14,6 +14,9 @@ Prediction requires:
 - datetime `period` if the model was fit with `trend` or `seasonality`
 - `quantity` is **not** required
 
+`price` and the control columns must be finite: NaN and infinite values raise an
+error.
+
 Unknown SKUs at prediction time raise an error (no cold-start handling yet).
 
 If the model was fit with instruments, the control-function residual is set to 0.
@@ -24,9 +27,10 @@ residual.
 
 ## Train/test evaluation (time-aware)
 
-`fit_train_test(df, period_col="period", test_size=0.2, ...)`:
+`fit_train_test(df, test_size=0.2, ...)`:
 
-- holds out the **last** fraction of unique periods (avoids time leakage)
+- holds out the **last** fraction of unique periods (avoids time leakage), using
+  `PanelColumns.period_col` unless you pass `period_col=`
 - fits on train, predicts on test
 - returns `rmse` on `quantity_mean`, `rmse_log` and `bias_log` (relative error
   and bias on the log scale), `hdi_coverage` (fraction of true quantities
@@ -37,7 +41,8 @@ For fit by price range, see [Diagnostics](diagnostics.md#model-fit).
 ## Save / load
 
 `<ModelClass>.save(path)` writes the model `InferenceData` to NetCDF (`.nc`)
-with model attrs.
+with model attrs. Categorical columns in the training data are stored as plain
+values.
 
 `<ModelClass>.load(path)` restores from that artifact and rebuilds the PyMC
 model.

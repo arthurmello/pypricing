@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from pypricing.data import PanelColumns, PricePanelData, parse_period_index, period_to_t_years
+from pypricing.data.price_panel import plain_categoricals
 
 
 def test_from_frame_basic():
@@ -318,3 +319,53 @@ def test_period_to_t_years():
     t = period_to_t_years(idx, t0)
     assert t[0] == pytest.approx(0.0)
     assert t[1] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("column", ["price", "quantity", "control_1", "iv_1"])
+def test_infinite_values_rejected(column):
+    df = pd.DataFrame(
+        {
+            "sku": ["a", "a"],
+            "price": [1.0, 2.0],
+            "quantity": [2.0, 1.0],
+            "control_1": [0.0, 1.0],
+            "iv_1": [0.0, 1.0],
+        }
+    )
+    df.loc[1, column] = np.inf
+    with pytest.raises(ValueError, match=f"Infinite.*{column}"):
+        PricePanelData.from_frame(df)
+
+
+@pytest.mark.parametrize("floor", [np.nan, np.inf])
+def test_non_finite_quantity_floor_rejected(floor):
+    df = pd.DataFrame({"sku": ["a"], "price": [1.0], "quantity": [2.0]})
+    with pytest.raises(ValueError, match="quantity_floor"):
+        PricePanelData.from_frame(df, panel_columns=PanelColumns(quantity_floor=floor))
+
+
+def test_plain_categoricals_keeps_values_and_missing():
+    df = pd.DataFrame(
+        {
+            "sku": pd.Categorical(["b", "a"], categories=["b", "a", "unused"]),
+            "code": pd.Categorical([2, 1]),
+            "note": pd.Categorical(["x", None]),
+            "bucket": pd.cut([1.0, 3.0], bins=[0, 2, 4]),
+            "price": [1.0, 2.0],
+        },
+        index=[5, 3],
+    )
+    out = plain_categoricals(df)
+
+    assert not any(isinstance(t, pd.CategoricalDtype) for t in out.dtypes)
+    assert out.index.tolist() == [5, 3]
+    assert out["sku"].tolist() == ["b", "a"]
+    assert out["code"].tolist() == [2, 1]
+    assert out["note"].isna().tolist() == [False, True]
+    assert out["bucket"].tolist() == ["(0, 2]", "(2, 4]"]
+    assert isinstance(df["sku"].dtype, pd.CategoricalDtype)
+
+
+def test_plain_categoricals_returns_the_same_frame_when_there_are_none():
+    df = pd.DataFrame({"sku": ["a"], "price": [1.0]})
+    assert plain_categoricals(df) is df

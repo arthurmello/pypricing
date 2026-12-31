@@ -37,6 +37,7 @@ from pypricing.data.price_panel import (
     floor_censored_fraction,
     parse_period_index,
     period_to_t_years,
+    plain_categoricals,
     read_discount_fraction,
     skus_without_variation,
 )
@@ -664,6 +665,7 @@ class DemandModel:
         self, data: pd.DataFrame, *, endogeneity: str | None = None
     ) -> None:
         self._validate_configuration()
+        data = plain_categoricals(data)
         self._validate_time_effect_cells(data)
         cols = self.panel_columns
         if self.cross_elasticity is not None:
@@ -800,7 +802,8 @@ class DemandModel:
         sampler_kwargs.update(sample_kwargs)
         with self.model:
             self.idata = pm.sample(**sampler_kwargs)
-        self._add_fit_data_group(data)
+        assert self.data is not None
+        self._add_fit_data_group(self.data)
         self.set_idata_attrs(self.idata)
         return self.idata
 
@@ -1132,6 +1135,11 @@ class DemandModel:
         cat = pd.Categorical(sku_values, categories=self.sku_levels_)
         obs_sku_idx = cat.codes.astype(np.int64)
         price = df[self.panel_columns.price_col].to_numpy(dtype=np.float64)
+        if not np.isfinite(price).all():
+            raise ValueError(
+                f"NaN or infinite values in {self.panel_columns.price_col!r} "
+                "are not allowed"
+            )
         if (price <= 0).any():
             raise ValueError("price must be strictly positive for log transform")
         discount = None
@@ -1151,8 +1159,10 @@ class DemandModel:
                     f"Missing control columns in prediction data: {missing}"
                 )
             X = df.loc[:, list(self.control_names_)].to_numpy(dtype=np.float64)
-            if np.isnan(X).any():
-                raise ValueError("NaN in control columns are not allowed")
+            if not np.isfinite(X).all():
+                raise ValueError(
+                    "NaN or infinite values in control columns are not allowed"
+                )
             return log_regular, obs_sku_idx, X, log_discount_index
         return log_regular, obs_sku_idx, None, log_discount_index
 
@@ -1513,10 +1523,16 @@ class DemandModel:
         df: pd.DataFrame,
         *,
         test_size: float = 0.2,
-        period_col: str = "period",
+        period_col: str | None = None,
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Hold out the last ``test_size`` share of unique periods.
+
+        ``period_col`` defaults to ``panel_columns.period_col``.
+        """
         if not 0 < test_size < 1:
             raise ValueError("test_size must be between 0 and 1 (exclusive)")
+        if period_col is None:
+            period_col = self.period_col
         if period_col not in df.columns:
             raise ValueError(f"Missing period column: {period_col!r}")
         periods = pd.unique(df[period_col])
@@ -1537,7 +1553,7 @@ class DemandModel:
         df: pd.DataFrame,
         *,
         test_size: float = 0.2,
-        period_col: str = "period",
+        period_col: str | None = None,
         hdi_prob: float = 0.94,
         random_seed: int | None = None,
         **fit_sample_kwargs: Any,
