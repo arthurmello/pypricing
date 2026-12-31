@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `train_test_split` and `fit_train_test` split on `PanelColumns.period_col` by
+  default instead of always using a column named `period`.
+
 ## 0.2.0
 
 ### Added

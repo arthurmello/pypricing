@@ -1513,10 +1513,16 @@ class DemandModel:
         df: pd.DataFrame,
         *,
         test_size: float = 0.2,
-        period_col: str = "period",
+        period_col: str | None = None,
     ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Hold out the last ``test_size`` share of unique periods.
+
+        ``period_col`` defaults to ``panel_columns.period_col``.
+        """
         if not 0 < test_size < 1:
             raise ValueError("test_size must be between 0 and 1 (exclusive)")
+        if period_col is None:
+            period_col = self.period_col
         if period_col not in df.columns:
             raise ValueError(f"Missing period column: {period_col!r}")
         periods = pd.unique(df[period_col])
@@ -1537,7 +1543,7 @@ class DemandModel:
         df: pd.DataFrame,
         *,
         test_size: float = 0.2,
-        period_col: str = "period",
+        period_col: str | None = None,
         hdi_prob: float = 0.94,
         random_seed: int | None = None,
         **fit_sample_kwargs: Any,
