@@ -37,6 +37,7 @@ from pypricing.data.price_panel import (
     floor_censored_fraction,
     parse_period_index,
     period_to_t_years,
+    plain_categoricals,
     read_discount_fraction,
     skus_without_variation,
 )
@@ -664,6 +665,7 @@ class DemandModel:
         self, data: pd.DataFrame, *, endogeneity: str | None = None
     ) -> None:
         self._validate_configuration()
+        data = plain_categoricals(data)
         self._validate_time_effect_cells(data)
         cols = self.panel_columns
         if self.cross_elasticity is not None:
@@ -800,7 +802,8 @@ class DemandModel:
         sampler_kwargs.update(sample_kwargs)
         with self.model:
             self.idata = pm.sample(**sampler_kwargs)
-        self._add_fit_data_group(data)
+        assert self.data is not None
+        self._add_fit_data_group(self.data)
         self.set_idata_attrs(self.idata)
         return self.idata
 

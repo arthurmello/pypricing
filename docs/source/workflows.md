@@ -41,7 +41,8 @@ For fit by price range, see [Diagnostics](diagnostics.md#model-fit).
 ## Save / load
 
 `<ModelClass>.save(path)` writes the model `InferenceData` to NetCDF (`.nc`)
-with model attrs.
+with model attrs. Categorical columns in the training data are stored as plain
+values.
 
 `<ModelClass>.load(path)` restores from that artifact and rebuilds the PyMC
 model.
